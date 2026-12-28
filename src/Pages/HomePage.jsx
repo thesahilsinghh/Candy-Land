@@ -8,8 +8,7 @@ import { globalContext } from "../utils/context";
 import { getCookie } from "../utils/cookies";
 
 export default function HomePage() {
-  let{products}=useContext(globalContext);
-  const retrievedUserInfo = JSON.parse(getCookie('userInfo'));    
+  let { products, userInfo } = useContext(globalContext);
   const navigate = useNavigate();
   useEffect(() => {
     if (!getCookie('ageValidation')) {
@@ -27,7 +26,7 @@ export default function HomePage() {
       <ToastContainer />
       <Signup/>
       <Header prop={{}}/>
-      {retrievedUserInfo ? (
+      {userInfo ? (
         <PopulateHomepage prop={{ bestSellers, popularProducts}} />
         
       ) : (

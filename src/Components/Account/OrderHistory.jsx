@@ -8,9 +8,9 @@ import { getCookie } from "../../utils/cookies";
 
 export default function OrderHistory({ prop }) {
   let { rateProductItem, showRateProductSection } = prop;
-  let {  orderHistory,  cartItems,  updateCart, products} = useContext(globalContext);
+  let { orderHistory, cartItems, updateCart, products, userInfo } =
+    useContext(globalContext);
 
-  const retrievedUserInfo = JSON.parse(getCookie('userInfo'));    
   
   let firebase = useFirebase();
   const [rating, setRating] = useState(5);
@@ -29,8 +29,8 @@ export default function OrderHistory({ prop }) {
     e.preventDefault();
     setLoad(true);
     try {
-      let obj = {name:retrievedUserInfo.name, rating, comment: productReview };
-      firebase.addReview(rateProductItem.id, retrievedUserInfo.id, obj);
+      let obj = {name:userInfo.name, rating, comment: productReview };
+      firebase.addReview(rateProductItem.id, obj);
       toast.success('Thanks for Review!')
     } catch (err) {
       toast.err('failed to add review')

@@ -1,16 +1,17 @@
 import { useLocation, useNavigate } from "react-router-dom";
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
 import Header from "../Components/Header/Header";
 import { ToastContainer } from "react-toastify";
 import Signup from "../Components/Signup";
 import ProductTile from "../Components/PorductTile/ProductTile";
+import { globalContext } from "../utils/context";
 import { getCookie } from "../utils/cookies";
 
 export default function ProductDetailsPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const retrievedUserInfo = JSON.parse(getCookie("userInfo"));
   const { item } = location.state || {};
+  const { userInfo } = useContext(globalContext);
 
   // Navigate to verification if age validation fails
   useEffect(() => {
@@ -24,7 +25,7 @@ export default function ProductDetailsPage() {
       <ToastContainer />
       <Signup />
       <Header prop={{}} />
-      {retrievedUserInfo ? (
+      {userInfo ? (
         <>
           <ProductTile prop={{ item, isProduct: true, isProductPage: true }} />
         </>

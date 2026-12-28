@@ -5,7 +5,6 @@ import { faDollar, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { useContext, useState } from "react";
 import { globalContext } from "../../utils/context";
 import { useFirebase } from "../../firebase/firebase";
-import { getCookie } from "../../utils/cookies";
 
 export default function CartTile({ prop }) {
     let { item,  subtotal, updateSubtotal } = prop;
@@ -31,8 +30,7 @@ export default function CartTile({ prop }) {
       updateCart(newCartItems);
       try{
 
-        let user=JSON.parse(getCookie('userInfo'));
-      firebase.updateCart(user.cartId,newCartItems);     
+      firebase.updateCart(newCartItems);
       }catch(err){
         console.log(err)
       }

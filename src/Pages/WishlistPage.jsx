@@ -11,8 +11,7 @@ import { globalContext } from "../utils/context";
 import { getCookie } from "../utils/cookies";
 
 export default function WishlistPage() {
-  let {  wishlistItems,products } = useContext(globalContext);
-  const retrievedUserInfo = JSON.parse(getCookie('userInfo'));    
+  let { wishlistItems, products, userInfo } = useContext(globalContext);
   const navigate = useNavigate();
   const isItemInList = (list, item) => list.some((x) => x.id == item.id);
   
@@ -35,7 +34,7 @@ export default function WishlistPage() {
         <ToastContainer />
         <Signup />
         <Header prop={{}} />
-        {retrievedUserInfo ? (
+        {userInfo ? (
           <div className="Cart p-5">
             <h1 className="cart-heading text-start">Wishlist</h1>
             <div className="wishlist-section">

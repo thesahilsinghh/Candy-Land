@@ -10,8 +10,7 @@ import { getCookie } from "../utils/cookies";
 export default function AllProductsPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { brands,categories,products } = useContext(globalContext);
-  const retrievedUserInfo = JSON.parse(getCookie('userInfo'));    
+  const { brands, categories, products, userInfo } = useContext(globalContext);
   const [modalStatus, setModalStatus] = useState(false);
   const { heading, type } = location.state || {};
   let data = [];
@@ -51,7 +50,7 @@ export default function AllProductsPage() {
 
   // Navigate to verification if age validation fails
   useEffect(() => {
-    if (!getCookie('ageValidation')||!getCookie('userInfo')) {
+    if (!getCookie('ageValidation')) {
       navigate("/verify");
     }
   }, [navigate]);
@@ -62,7 +61,7 @@ export default function AllProductsPage() {
       <ToastContainer />
       <Signup />
       <Header prop={{}} />
-      {retrievedUserInfo ? (
+      {userInfo ? (
         <Homogeneous  prop={{ allData: data, isProduct, heading, setModalStatus,gBrands,gCategories }}/>
       ) : (
         <h1>Please Login First</h1>

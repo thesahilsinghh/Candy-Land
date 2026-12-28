@@ -2,10 +2,10 @@ import { useContext, useState } from "react";
 import { toast } from "react-toastify";
 import { globalContext } from "../utils/context";
 import { useFirebase } from "../firebase/firebase";
-import {  setCookie } from "../utils/cookies";
 
 export default function Signup() {
-  let {  signupShow,  setSignUpStatus,  isSignupPage,  updateSignupContent,setUserInfo,userInfo} = useContext(globalContext);
+  let { signupShow, setSignUpStatus, isSignupPage, updateSignupContent, userInfo } =
+    useContext(globalContext);
   let [login,setLogin]=useState(false);
   
   //firebase instance
@@ -16,7 +16,6 @@ export default function Signup() {
     uMail: "",
     uPassword: "",
   });
-  let [loginWithMail, setLoginWithMail] = useState(false);
   let [toPassword, setToPassword] = useState(false);
   let[load,setLoad]=useState(false);
 
@@ -37,45 +36,47 @@ export default function Signup() {
           formDetails.uMail,
           formDetails.uPassword
         );
-        await firebase.setUserSignupDetails(formDetails.uMail,formDetails.uName,formDetails.uContact);  
-        toast.success("Account created! Now please login...");
-        
+        // Profile is created against the new Auth UID by the auth listener in
+        // App.js; nothing here needs to pass an identity around.
+        await firebase.ensureUserProfile(formDetails.uName, formDetails.uContact);
+        toast.success("Account created!");
+        setSignUpStatus(false);
       } catch (err) {
-        toast.error("User Exist! Please try login...");
+        toast.error("Could not create account. Try logging in instead.");
       }
     } else {
       try {
-        await firebase.signinUserWithEmailPassword(  formDetails.uMail,  formDetails.uPassword);
-        let userInfo=await firebase.setUserSignupDetails(formDetails.uMail,formDetails.uName,formDetails.uContact);
-        setCookie('userInfo', JSON.stringify(userInfo));
-        toast.success(`Welcome! ${userInfo.name}`);
+        // Identity now comes from the credential Firebase returns. The old
+        // flow looked the user up by email after sign-in and trusted that
+        // record, which meant the password was never actually load-bearing.
+        await firebase.signinUserWithEmailPassword(
+          formDetails.uMail,
+          formDetails.uPassword
+        );
+        toast.success("Welcome back!");
         setLogin(true);
         setSignUpStatus(false);
-        setUserInfo(userInfo)
       } catch (err) {
         toast.error("User Credentials not valid!");
       }
     }
-    setLoad(false)
+    setLoad(false);
     setToPassword(false);
     setDetails({ uName: "", uContact: "", uMail: "", uPassword: "" });
   }
 
   //sign up with google
   const signupWithGoogle = async () => {
-    setLoad(true)
+    setLoad(true);
     try {
-      let user = await firebase.signupUserWithGoogle();
-      let userInfo=await firebase.setUserSignupDetails(user.email,user.displayName);
-      setCookie('userInfo', JSON.stringify(userInfo));
-      toast.success(`Welcome! ${userInfo.name}`);
+      await firebase.signupUserWithGoogle();
+      toast.success("Welcome!");
       setLogin(true);
-      setSignUpStatus(false)
-      setUserInfo(userInfo);
+      setSignUpStatus(false);
     } catch (err) {
       toast.error("Login failed! try different method");
     }
-    setLoad(false)
+    setLoad(false);
   };
 
   //----------------------container content-------------------------------
@@ -83,12 +84,12 @@ export default function Signup() {
     <section>
       <div className={signupShow && !login ? "modal-div" : ""}></div>
       <div className={load?"active-spinner":'hide'}><img src="./spinnerr.gif" /></div>
-      <UnifiedAuthSection  prop={{  isSignupPage,  loginWithMail,  updateValue,  formDetails,  setLoginWithMail,  updateSignupContent,  setToPassword,  setSignUpStatus,  toPassword,  signupShow,  addUser,  firebase,  signupWithGoogle,  userInfo}}/>
+      <UnifiedAuthSection  prop={{  isSignupPage,  updateValue,  formDetails,  updateSignupContent,  setToPassword,  setSignUpStatus,  toPassword,  signupShow,  addUser,  firebase,  signupWithGoogle,  userInfo}}/>
     </section>
   );
 }
 function UnifiedAuthSection({ prop }) {
-  const {  isSignupPage,  loginWithMail,  updateValue,  formDetails,  setLoginWithMail,  updateSignupContent,  setToPassword,  setSignUpStatus,  toPassword,  signupShow,  userInfo,  addUser,  signupWithGoogle,} = prop;
+  const {  isSignupPage,  updateValue,  formDetails,  updateSignupContent,  setToPassword,  setSignUpStatus,  toPassword,  signupShow,  userInfo,  addUser,  signupWithGoogle,} = prop;
 
   const [showPassword, setShowPassword] = useState(false);
 
@@ -198,16 +199,12 @@ function UnifiedAuthSection({ prop }) {
           ) : (
             <>
               <div className="signup-input-div">
-                <label>{loginWithMail ? "Email" : "Contact Number"}</label>
+                <label>Email</label>
                 <input
-                  type="text"
-                  name={loginWithMail ? "uMail" : "uContact"}
+                  type="email"
+                  name="uMail"
                   onChange={updateValue}
-                  value={
-                    loginWithMail
-                      ? formDetails.uMail || ""
-                      : formDetails.uContact || ""
-                  }
+                  value={formDetails.uMail || ""}
                   required
                 />
               </div>
@@ -227,15 +224,6 @@ function UnifiedAuthSection({ prop }) {
             ? "Continue"
             : "Login"}
         </button>
-        {!isSignupPage && !toPassword && (
-          <button
-            type="button"
-            className="signup-bottons"
-            onClick={() => setLoginWithMail(!loginWithMail)}
-          >
-            {loginWithMail ? "Continue with Contact" : "Continue with Email"}
-          </button>
-        )}
         <p>or</p>
         <button onClick={signupWithGoogle} className="signup-bottons">
           Sign In with Google
