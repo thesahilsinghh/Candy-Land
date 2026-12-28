@@ -24,3 +24,6 @@ yarn-error.log*
 
 # local env
 .env
+firestore-debug.log
+firebase-debug.log
+ui-debug.log

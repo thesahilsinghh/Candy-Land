@@ -22,8 +22,12 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    // Reading a claim that is absent raises an evaluation error rather than
+    // returning false, so the key is checked before it is read.
     function isAdmin() {
-      return isSignedIn() && request.auth.token.admin == true;
+      return isSignedIn()
+             && 'admin' in request.auth.token
+             && request.auth.token.admin == true;
     }
 
     // Profile. Readable and writable only by the account itself. The immutable
@@ -35,7 +39,7 @@ service cloud.firestore {
                     && request.resource.data.mail == request.auth.token.email
                     && !('admin' in request.resource.data);
       allow update: if isOwner(userId)
-                    && request.resource.data.mail == resource.data.mail
+                    && request.resource.data.get('mail', '') == resource.data.get('mail', '')
                     && !('admin' in request.resource.data);
       allow delete: if false;
     }
@@ -84,7 +88,8 @@ service cloud.firestore {
       allow update: if isSignedIn()
                     && request.resource.data.diff(resource.data)
                          .affectedKeys().hasOnly(['reviews'])
-                    && request.resource.data.reviews.diff(resource.data.reviews)
+                    && request.resource.data.get('reviews', {})
+                         .diff(resource.data.get('reviews', {}))
                          .affectedKeys().hasOnly([request.auth.uid]);
       allow delete: if isAdmin();
     }
