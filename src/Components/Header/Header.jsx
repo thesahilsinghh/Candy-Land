@@ -8,11 +8,10 @@ import {
 } from "../sections/HeaderSections";
 import { globalContext } from "../../utils/context";
 import { useFirebase } from "../../firebase/firebase";
-import { deleteCookie, getCookie } from "../../utils/cookies";
 
 export default function Header({ prop }) {
   let { cartPage, wishlistPage, isAccountPage } = prop;
-  let { setSignUpStatus, setBrands,setCategories,updateCart,updateWishlist,updateOrderHistory,products,setUserInfo } = useContext(globalContext);
+  let { setSignUpStatus, products, userInfo } = useContext(globalContext);
   let [searchInput, setInput] = useState("");
   let [showHamburder, setHamburger] = useState(false);
   let [showSearch, setSearchBar] = useState(false);
@@ -20,7 +19,6 @@ export default function Header({ prop }) {
   
   const navigate = useNavigate();
   const firebase = useFirebase();
-  const retrievedUserInfo = JSON.parse(getCookie('userInfo'));    
 
   const handlerRouting = (route,state={}) => {
     navigate(route,{state});
@@ -56,14 +54,9 @@ export default function Header({ prop }) {
 
 
   const logoutUser = () => {
+    // Clearing per-user state and userInfo is handled by the auth listener
+    // in App.js once sign-out completes.
     firebase.logoutUser();
-    setBrands([]);
-    setCategories([]);
-    updateOrderHistory([]);
-    updateCart([]);
-    updateWishlist([]);
-    deleteCookie('userInfo');
-    setUserInfo(null);
   };
   return (
     <>
@@ -72,7 +65,7 @@ export default function Header({ prop }) {
           <img className="header-logo" src='logo.png' />
         </div>
         <div className="nav-container-section">
-          {retrievedUserInfo ? (
+          {userInfo ? (
             <LoggedInSection  prop={{    handlerRouting,    navBarInAction,    searchInput,    updateValue,    cartPage,    isAccountPage,    wishlistPage,    logoutUser,    setSearchBar,    showSearch,    setHamburger,    showHamburder,  }}/>
           ) : (
             <SignUpSection prop={{ setSignUpStatus }} />
@@ -86,7 +79,7 @@ export default function Header({ prop }) {
             : "hamburger-section"
         }
       >
-        {retrievedUserInfo&&showHamburder && <HamburgerSection prop={{ handlerRouting,logoutUser }} />}
+        {userInfo&&showHamburder && <HamburgerSection prop={{ handlerRouting,logoutUser }} />}
         {showSearch && (
           <div>
             <input

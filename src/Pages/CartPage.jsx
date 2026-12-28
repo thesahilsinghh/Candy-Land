@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import Header from "../Components/Header/Header";
 import { toast, ToastContainer } from "react-toastify";
 import Signup from "../Components/Signup";
@@ -7,94 +7,87 @@ import CartSection from "../Components/sections/CartSection";
 import { globalContext } from "../utils/context";
 import { useFirebase } from "../firebase/firebase";
 import { getCookie } from "../utils/cookies";
+
 export default function CartPage() {
-  let {  cartItems,  updateCart,orderHistory,updateOrderHistory,products,userInfo,setUserInfo,updateWishlist,setLoad,setProducts,setBrands,setCategories} = useContext(globalContext);
-  let firebase=useFirebase();
-  const retrievedUserInfo = JSON.parse(getCookie('userInfo'));    
-
-  //check if item is in list
-  const isItemInList = (list, item) => list.some((x) => x.id == item.id);
-  
-  //fetching cart items  
-  let data = products.filter((item) => {
-    return isItemInList(cartItems,item);
-  });
-  
-  //calculating subtotal
-  const [subtotal, updateSubtotal] = useState(
-    data.reduce((total, item) => {
-     let x= [...cartItems].find(q=>q.id==item.id);
-     return total + (item.price*x.quantity)
-    }, 0)
-  );
-  
-  //delivery cost
-  const deliveryCost = 300;
-  
+  let {
+    cartItems,
+    updateCart,
+    updateOrderHistory,
+    products,
+    userInfo,
+    authReady,
+    setLoad,
+  } = useContext(globalContext);
+  let firebase = useFirebase();
   const navigate = useNavigate();
+  const [placing, setPlacing] = useState(false);
+
+  const isItemInList = (list, item) => list.some((x) => x.id === item.id);
+
+  const data = useMemo(
+    () => products.filter((item) => isItemInList(cartItems, item)),
+    [products, cartItems]
+  );
+
+  // Derived from the cart rather than held in state, so it stays correct when
+  // quantities change. Previously this was seeded once via useState and went
+  // stale as soon as the cart was edited.
+  const subtotal = useMemo(
+    () =>
+      data.reduce((total, item) => {
+        const line = cartItems.find((q) => q.id === item.id);
+        return total + Number(item.price) * (line?.quantity ?? 0);
+      }, 0),
+    [data, cartItems]
+  );
+
+  const deliveryCost = 300;
+
+  // The age gate is a UX guard only; account data is protected by auth.
   useEffect(() => {
-    async function populateState(userInfo){
-      try{
-        setLoad(true);
-        let userFindings = await firebase.getUserWishlistOrdersAndCart(userInfo.cartId,userInfo.wishlistId,userInfo.orderId);
-        updateOrderHistory(userFindings.orders)
-        updateCart(userFindings.cart);
-        updateWishlist(userFindings.wishlist);
-        setLoad(false)
-        let categories = await firebase.getAllCategories();
-        let brands = await firebase.getAllBrands();
-        let products= await firebase.getAllProducts();
-        setProducts(products);
-        setBrands(brands);
-        setCategories(categories);
-      }catch(err){
-        toast.error('Error Found! please try again later')
-      }
-    }
-
-
-    if (!getCookie('ageValidation')||!getCookie('userInfo')) {
+    if (!getCookie("ageValidation")) {
       navigate("/");
-    }else if(!userInfo){
-      const retrievedUserInfo = JSON.parse(getCookie('userInfo'));    
-      populateState(retrievedUserInfo);
-      setUserInfo(retrievedUserInfo);
     }
-  }, []);
+  }, [navigate]);
 
+  async function checkoutCart() {
+    if (placing) return;
+    if (!userInfo) {
+      toast.error("Please login first.");
+      return;
+    }
+    if (cartItems.length === 0) {
+      toast.error("Your cart is empty.");
+      return;
+    }
 
-  //checkout function
-  function checkoutCart(){
-    try{
-    let newOrders=[...cartItems].map(item=>{
-      item.date=new Date().toLocaleDateString();
-      return item;
-    });
-    //adding to order history
-    updateOrderHistory([...orderHistory,...newOrders]);
-    firebase.addOrder([...orderHistory,...newOrders],retrievedUserInfo.orderId);
-    firebase.updateCart(retrievedUserInfo.cartId,[]);
-    cartItems.forEach(element => {
-      let product=products.find(p=>p.id==element.id);
-      firebase.updateProductOrder(element.id , (product.ordered+element.quantity));
-    });
-    updateCart([]);
-    updateSubtotal(0)
-  }catch(err){
-    console.log(err);
-    toast.error('Checking out cart failed, please try again later!  ')
+    setPlacing(true);
+    setLoad(true);
+    try {
+      // Send ids and quantities only. The Cloud Function prices the order.
+      await firebase.placeOrder(cartItems);
+      const refreshed = await firebase.getUserWishlistOrdersAndCart();
+      updateOrderHistory(refreshed.orders);
+      updateCart(refreshed.cart);
+      toast.success("Order placed successfully");
+    } catch (err) {
+      toast.error(err?.message || "Checking out cart failed, please try again!");
+    } finally {
+      setPlacing(false);
+      setLoad(false);
+    }
   }
-}
-
 
   return (
     <>
       <section>
         <ToastContainer />
-        <Signup/>
-        <Header  prop={{cartPage:true }}/>
-        {retrievedUserInfo ? (
-          <CartSection prop={{data,subtotal,deliveryCost,checkoutCart,updateSubtotal}}/>
+        <Signup />
+        <Header prop={{ cartPage: true }} />
+        {!authReady ? null : userInfo ? (
+          <CartSection
+            prop={{ data, subtotal, deliveryCost, checkoutCart, placing }}
+          />
         ) : (
           <h1>Please Login First</h1>
         )}
@@ -102,4 +95,3 @@ export default function CartPage() {
     </>
   );
 }
-

@@ -6,9 +6,12 @@ import Header from "../Components/Header/Header";
 import UserProfileCard from "../Components/Account/UserProfileCard";
 import OrderHistory from "../Components/Account/OrderHistory";
 import AccountNav from '../Components/Account/AccountNav';
+import { useContext } from "react";
+import { globalContext } from "../utils/context";
 import { getCookie } from "../utils/cookies";
 export default function AccountPage() {
   const navigate = useNavigate();
+  const { userInfo } = useContext(globalContext);
   
   //onclick event, order-rate-section will be shown
   let [rateProductItem, showRateProductSection] = useState();
@@ -17,7 +20,6 @@ export default function AccountPage() {
   let [showTrackMyOrder, updateTrack] = useState(false);
   let [showContactUs, updateContact] = useState(false);
   let [showFAQs, updateFAQs] = useState(false);
-  const retrievedUserInfo = JSON.parse(getCookie('userInfo'));    
   // Navigate to verification if age validation fails
   useEffect(() => {
     if (!getCookie('ageValidation')) {
@@ -44,7 +46,7 @@ export default function AccountPage() {
       <ToastContainer />
       <Signup />
       <Header prop={{}}/>
-      {retrievedUserInfo ? (
+      {userInfo ? (
         <>
           <AccountNav prop={{showUserAccount,updateUserStatus,showTrackMyOrder,updateTrack,showAllOrder,updateOrderStatus,showContactUs,updateContact,showFAQs,updateFAQs,showSection}}/>
           {showAllOrder && (

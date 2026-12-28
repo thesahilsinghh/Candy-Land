@@ -1,70 +1,96 @@
-# Getting Started with Create React App
+# Candy Land
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+An e-commerce storefront built with React and Firebase: catalogue browsing with
+brand/category filtering, cart and wishlist, reviews, order history, Google and
+email/password auth, and an age gate.
 
-## Available Scripts
+Deployed on Firebase Hosting with Firestore for data and Cloud Functions for
+order processing.
 
-In the project directory, you can run:
+---
 
-### `npm start`
+## Architecture
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+```
+React (CRA)  ──auth──►  Firebase Auth
+     │
+     ├──reads──►  Firestore  ◄──enforced by──  firestore.rules
+     │            (products, users-info, users-cart,
+     │             users-wishlist, orders, reviews)
+     │
+     └──callable──►  Cloud Function: placeOrder
+                      (prices the order, decrements stock, clears cart)
+```
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+### Trust boundary
 
-### `npm test`
+The browser is treated as untrusted. Two rules follow from that:
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+**Money is never computed on the client.** The cart UI shows a subtotal for
+display, but checkout sends only product ids and quantities. `placeOrder` reads
+prices from Firestore inside a transaction, recomputes the total in paise,
+checks stock and publish state, decrements inventory and clears the cart
+atomically. A tampered client cannot change what is charged or oversell stock.
 
-### `npm run build`
+**Identity comes from Firebase Auth, not from client state.** Every per-user
+document (`users-info`, `users-cart`, `users-wishlist`, `orders`) is keyed by
+the Auth UID, so `firestore.rules` can verify ownership with
+`request.auth.uid == userId` rather than trusting an identifier the client
+supplies.
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+Catalogue writes require an `admin` custom claim. Orders are readable by their
+owner and writable by nobody — only the Cloud Function, via the Admin SDK,
+which is not bound by the rules.
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+---
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+## Security rules
 
-### `npm run eject`
+`firestore.rules` is covered by 22 emulator tests in `test/`:
 
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
+```bash
+npm run test:rules
+```
 
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+The suite asserts both directions — that one user cannot read another's cart,
+orders or profile; that clients cannot write orders, change prices, bump stock
+counters, grant themselves an admin claim, rewrite their own email or overwrite
+someone else's review; and that legitimate owner writes and admin catalogue
+edits still succeed.
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
+---
 
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
+## Running locally
 
-## Learn More
+```bash
+npm install
+cp .env.example .env   # fill in your Firebase web config
+npm start
+```
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
+The Firebase web config is not secret — it identifies the project and is visible
+in any deployed bundle. Access control lives entirely in `firestore.rules`. It
+is read from the environment so the app can be pointed at a staging project
+without editing source.
 
-To learn React, check out the [React documentation](https://reactjs.org/).
+### Functions
 
-### Code Splitting
+```bash
+cd functions && npm install
+npm run serve          # firestore + functions emulators
+```
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
+---
 
-### Analyzing the Bundle Size
+## Deploying
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
+```bash
+npm run build
+firebase deploy --only firestore:rules,functions,hosting
+```
 
-### Making a Progressive Web App
+Granting an admin the catalogue-write claim is a one-off server-side step:
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+```js
+await admin.auth().setCustomUserClaims(uid, { admin: true });
+```

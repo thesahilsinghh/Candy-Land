@@ -6,30 +6,34 @@ import {
   signInWithPopup,
   signInWithEmailAndPassword,
   signOut,
+  onAuthStateChanged,
 } from "firebase/auth";
 import { createContext, useContext } from "react";
 import { toast } from "react-toastify";
 import {
   getFirestore,
   collection,
-  addDoc,
   query,
-  where,
   getDoc,
   doc,
   getDocs,
   updateDoc,
   setDoc,
+  serverTimestamp,
 } from "firebase/firestore";
+import { getFunctions, httpsCallable } from "firebase/functions";
 
+// Firebase web config is not a secret — it identifies the project and is
+// visible in any deployed bundle. Access is governed by firestore.rules.
+// It is read from the environment so the project can be pointed at a
+// separate staging instance without editing source.
 const firebaseConfig = {
-  apiKey: "AIzaSyAIJ67ai-leyDXXcZ-XHDwwgclQAQprO6A",
-  authDomain: "candles-app.firebaseapp.com",
-  projectId: "candles-app",
-  storageBucket: "candles-app.firebasestorage.app",
-  messagingSenderId: "782000041489",
-  appId: "1:782000041489:web:f60da6fe72245edc55cbb0",
-  databaseURL: "https://candles-app-default-rtdb.firebaseio.com/",
+  apiKey: process.env.REACT_APP_FIREBASE_API_KEY,
+  authDomain: process.env.REACT_APP_FIREBASE_AUTH_DOMAIN,
+  projectId: process.env.REACT_APP_FIREBASE_PROJECT_ID,
+  storageBucket: process.env.REACT_APP_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: process.env.REACT_APP_FIREBASE_MESSAGING_SENDER_ID,
+  appId: process.env.REACT_APP_FIREBASE_APP_ID,
 };
 
 const firebaseApp = initializeApp(firebaseConfig);
@@ -38,73 +42,75 @@ export const FirebaseContext = createContext();
 export const useFirebase = () => useContext(FirebaseContext);
 const googleProvider = new GoogleAuthProvider();
 const firestore = getFirestore(firebaseApp);
+const functions = getFunctions(firebaseApp);
+
+/**
+ * The signed-in user's UID, or null. Every per-user read and write is keyed
+ * on this rather than on anything held in a cookie, so an edited cookie can
+ * no longer select another account's data.
+ */
+const currentUid = () => firebaseAuth.currentUser?.uid ?? null;
+
+const requireUid = () => {
+  const uid = currentUid();
+  if (!uid) throw new Error("Not signed in.");
+  return uid;
+};
 
 export const FirebaseProvider = (props) => {
+  // Lets the app subscribe to auth state instead of reading a cookie.
+  const subscribeToAuth = (callback) =>
+    onAuthStateChanged(firebaseAuth, callback);
+
+  const getCurrentUser = () => firebaseAuth.currentUser;
+
   //signup-----------------------------------------------------------
   const signupUserWithEmailPassword = async (email, password) => {
-    try {
-      await createUserWithEmailAndPassword(firebaseAuth, email, password);
-    } catch (error) {
-      toast.error("Error occured! please retry after some time!");
-    }
+    const credential = await createUserWithEmailAndPassword(
+      firebaseAuth,
+      email,
+      password
+    );
+    return credential.user;
   };
 
   //signup google-----------------------------------------------------
   const signupUserWithGoogle = async () => {
-    try {
-      const result = await signInWithPopup(firebaseAuth, googleProvider);
-      const user = result.user;
-      return user;
-    } catch (error) {
-      toast.error("Error occured! please retry login!");
-    }
+    const result = await signInWithPopup(firebaseAuth, googleProvider);
+    return result.user;
   };
 
-  //set user details to firestore------------------
-  const setUserSignupDetails = async (mail, name = "user", contact = "") => {
-    try {
-      const usersRef = collection(firestore, "users-info");
-      const userQuery = query(
-        usersRef,
-        where("mail", "==", mail.toLowerCase())
-      );
-      const querySnapshot = await getDocs(userQuery);
+  /**
+   * Creates the profile document for the signed-in user if it does not exist,
+   * and returns it. The document id is the Auth UID, so the security rules can
+   * prove ownership. Cart, wishlist and order documents share that same id,
+   * which removes the separate cartId/wishlistId/orderId indirection that
+   * previously let a forged cookie point at another user's records.
+   */
+  const ensureUserProfile = async (name = "user", contact = "") => {
+    const user = firebaseAuth.currentUser;
+    if (!user) throw new Error("Not signed in.");
 
-      if (!querySnapshot.empty) {
-        // User already exists
-        const existingUser = querySnapshot.docs[0];
-        return existingUser.data();
-      } else {
-        // Create a new user if no match is found
-        const cartsRef = collection(firestore, "users-cart");
-        const wishlistRef = collection(firestore, "users-wishlist");
-        const orderRef = collection(firestore, "orders");
+    const profileRef = doc(firestore, "users-info", user.uid);
+    const snapshot = await getDoc(profileRef);
 
-        const cRef = await addDoc(cartsRef, { cart: [] });
-        const wRef = await addDoc(wishlistRef, { wishlist: [] });
-        const oRef = await addDoc(orderRef, { orders: [] });
-
-        const cartId = cRef.id;
-        const wishlistId = wRef.id;
-        const orderId = oRef.id;
-
-        const newUserRef = await addDoc(usersRef, {
-          mail: mail.toLowerCase(),
-          name,
-          cartId,
-          wishlistId,
-          orderId,
-          contact,
-          createdAt: new Date(),
-        });
-
-        // Add the generated ID to the document itself
-        await updateDoc(newUserRef, { id: newUserRef.id });
-        return { id: newUserRef.id, mail, name, cartId, wishlistId, orderId };
-      }
-    } catch (error) {
-      toast.error("Error occured! please retry later!");
+    if (snapshot.exists()) {
+      return { id: user.uid, ...snapshot.data() };
     }
+
+    const profile = {
+      id: user.uid,
+      mail: (user.email ?? "").toLowerCase(),
+      name: user.displayName || name,
+      contact,
+      createdAt: serverTimestamp(),
+    };
+
+    await setDoc(profileRef, profile);
+    await setDoc(doc(firestore, "users-cart", user.uid), { cart: [] });
+    await setDoc(doc(firestore, "users-wishlist", user.uid), { wishlist: [] });
+
+    return profile;
   };
 
   //login---------------------------------------------------------------
@@ -116,6 +122,7 @@ export const FirebaseProvider = (props) => {
     );
     return userCredential.user;
   };
+
   //logout---------------------------------------------------------------
   const logoutUser = async () => {
     try {
@@ -127,12 +134,10 @@ export const FirebaseProvider = (props) => {
   };
 
   //update user data-------------------------------------------------
-  const updateUserData = async (id, key, value) => {
+  const updateUserData = async (key, value) => {
     try {
-      const ref = doc(firestore, "users-info", id);
-      await updateDoc(ref, {
-        [key]: value,
-      });
+      const uid = requireUid();
+      await updateDoc(doc(firestore, "users-info", uid), { [key]: value });
       toast.success("profile updated successfully!");
     } catch (err) {
       toast.error("Error occured! please retry later!");
@@ -143,201 +148,134 @@ export const FirebaseProvider = (props) => {
   const getAllProducts = async () => {
     try {
       const productsRef = collection(firestore, "products");
-      const querySnapshot = await getDocs(productsRef);
-      const products = querySnapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      }));
-      return products;
+      const querySnapshot = await getDocs(query(productsRef));
+      return querySnapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
     } catch (err) {
       toast.error("Error occured! please retry later!");
+      return [];
     }
   };
 
-  //get cart,ORDER and wishlist--------------------------------------
-  const getUserWishlistOrdersAndCart = async (cartId, wishlistId, orderId) => {
+  //get cart, ORDER and wishlist--------------------------------------
+  const getUserWishlistOrdersAndCart = async () => {
     try {
-      const refWishlist = doc(firestore, "users-wishlist", wishlistId);
-      const refCart = doc(firestore, "users-cart", cartId);
-      const orderRef = doc(firestore, "orders", orderId);
-      const snapshotWishlist = await getDoc(refWishlist);
-      const snapshotCart = await getDoc(refCart);
-      const snapshotOrder = await getDoc(orderRef);
-      let dataObj = {
-        wishlist: snapshotWishlist.exists()
-          ? snapshotWishlist.data().wishlist
-          : [],
-        cart: snapshotCart.exists() ? snapshotCart.data().cart : [],
-        orders: snapshotOrder.exists() ? snapshotOrder.data().orders : [],
+      const uid = requireUid();
+      const [wishlistSnap, cartSnap, orderSnap] = await Promise.all([
+        getDoc(doc(firestore, "users-wishlist", uid)),
+        getDoc(doc(firestore, "users-cart", uid)),
+        getDoc(doc(firestore, "orders", uid)),
+      ]);
+
+      return {
+        wishlist: wishlistSnap.exists() ? wishlistSnap.data().wishlist ?? [] : [],
+        cart: cartSnap.exists() ? cartSnap.data().cart ?? [] : [],
+        orders: orderSnap.exists() ? orderSnap.data().orders ?? [] : [],
       };
-      return dataObj;
     } catch (err) {
       toast.error("Error occured! please retry later!");
+      return { wishlist: [], cart: [], orders: [] };
     }
   };
 
   //update wishlist---------------------------------------------
-  const updateWishlist = async (id, newWishlist) => {
+  const updateWishlist = async (newWishlist) => {
     try {
-      const ref = doc(firestore, "users-wishlist", id);
-      await setDoc(ref, { wishlist: newWishlist }, { merge: true });
-      toast.success("wishlist updated!");
+      const uid = requireUid();
+      await setDoc(
+        doc(firestore, "users-wishlist", uid),
+        { wishlist: newWishlist },
+        { merge: true }
+      );
     } catch (err) {
       toast.error("Error occured! please retry later!");
     }
   };
 
   //UPDATE CART-------------------------------------------------
-  const updateCart = async (id, newCart) => {
+  const updateCart = async (newCart) => {
     try {
-      const ref = doc(firestore, "users-cart", id);
-      await setDoc(ref, { cart: newCart }, { merge: true });
-      toast.success("cart updated!");
-    } catch (Err) {
-      toast.error("Error occured! please retry later!");
-      console.log(Err)
-    }
-  };
-
-  //add User Order----------------------------------------------
-  const addOrder = async (orderData, orderId) => {
-    try {
-      const ref = doc(firestore, "orders", orderId);
-      await setDoc(ref, { orders: orderData }, { merge: true });
-      toast.success("Order placed successfully");
+      const uid = requireUid();
+      await setDoc(
+        doc(firestore, "users-cart", uid),
+        { cart: newCart },
+        { merge: true }
+      );
     } catch (err) {
       toast.error("Error occured! please retry later!");
     }
   };
 
-  //get user Orders---------------------------------------------
-  const getUserOrders = async (orderId) => {
-    try {
-      const orderRef = doc(firestore, "orders", orderId);
-      const orderSnapshot = await getDoc(orderRef);
-
-      if (orderSnapshot.exists()) {
-        return { id: orderSnapshot.id, ...orderSnapshot.data() };
-      } else {
-        return null;
-      }
-    } catch (error) {
-      throw error;
-    }
+  /**
+   * Places an order. Only ids and quantities are sent; the Cloud Function
+   * reads prices from Firestore and computes the total, so the amount charged
+   * cannot be set by the browser.
+   */
+  const placeOrder = async (items) => {
+    const callable = httpsCallable(functions, "placeOrder");
+    const response = await callable({
+      items: items.map(({ id, quantity }) => ({ id, quantity })),
+    });
+    return response.data;
   };
-  // //update product order
-  const updateProductOrder = async (productId, order) => {
-    let ref = doc(firestore, "products", productId);
-    await setDoc(
-      ref,
-      {
-        ordered: order,
-      },
-      { merge: true }
-    );
+
+  //get user Orders---------------------------------------------
+  const getUserOrders = async () => {
+    const uid = requireUid();
+    const orderSnapshot = await getDoc(doc(firestore, "orders", uid));
+    return orderSnapshot.exists()
+      ? { id: orderSnapshot.id, ...orderSnapshot.data() }
+      : null;
   };
 
   //get all brands---------------------------------------------
   const getAllBrands = async () => {
-    const ref = collection(firestore, "brands");
-    const querySnapshot = await getDocs(ref);
-    const brands = querySnapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    }));
-    return brands;
+    const querySnapshot = await getDocs(collection(firestore, "brands"));
+    return querySnapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
   };
 
   //get all categories------------------------------------------
   const getAllCategories = async () => {
-    const ref = collection(firestore, "categories");
-    const querySnapshot = await getDocs(ref);
-    const categories = querySnapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    }));
-    return categories;
+    const querySnapshot = await getDocs(collection(firestore, "categories"));
+    return querySnapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
   };
+
   //add product review
-  const addReview = async (productId, userId, review) => {
+  const addReview = async (productId, review) => {
     try {
+      const uid = requireUid();
       const reviewDocRef = doc(firestore, "reviews", productId);
       const reviewDoc = await getDoc(reviewDocRef);
 
       if (reviewDoc.exists()) {
-        const existingReviews = reviewDoc.data().reviews || {};
-        await updateDoc(reviewDocRef, {
-          reviews: {
-            ...existingReviews,
-            [userId]: review,
-          },
-        });
+        await updateDoc(reviewDocRef, { [`reviews.${uid}`]: review });
       } else {
-        await setDoc(reviewDocRef, {
-          reviews: {
-            [userId]: review,
-          },
-        });
+        await setDoc(reviewDocRef, { reviews: { [uid]: review } });
       }
     } catch (error) {
-      toast.error("Error adding review:");
+      toast.error("Could not save your review.");
     }
   };
 
   const getReviews = async (productId) => {
-    // Reference to the document in the reviews collection
     try {
-      const ref = doc(firestore, "reviews", productId);
-      const reviewDoc = await getDoc(ref);
-      if (reviewDoc.exists()) {
-        const reviews = reviewDoc.data().reviews || {};
-        return reviews;
-      } else {
-        return []; // No reviews found
-      }
-    } catch (Err) {
+      const reviewDoc = await getDoc(doc(firestore, "reviews", productId));
+      return reviewDoc.exists() ? reviewDoc.data().reviews ?? {} : {};
+    } catch (err) {
       toast.error("Error occured! please retry later!");
-    }
-  };
-  //--------------------------------------------------ADMIN PANEL FUNCTUONS------------------------------------------------
-  //add category
-  const addCategory = async (categoryData) => {
-    try {
-      const ref = doc(collection(firestore, "categories"));
-      const id = ref.id;
-      await setDoc(ref, { ...categoryData, id });
-    } catch (error) {
-      console.error("Error creating user signup details:", error);
-      throw error;
-    }
-  };
-  //add brand
-  const addBrand = async (brandData) => {
-    try {
-      const ref = doc(collection(firestore, "brands"));
-      const id = ref.id;
-      await setDoc(ref, { ...brandData, id });
-    } catch (error) {
-      console.error("Error creating user signup details:", error);
-      throw error;
+      return {};
     }
   };
 
-  //add products
-  const addProduct = async (productData) => {
-    try {
-      const ref = doc(collection(firestore, "products"));
-      const id = ref.id; // Access the generated unique ID
-      await setDoc(ref, { ...productData, id });
-    } catch (error) {
-      console.error("Error creating user signup details:", error);
-      throw error;
-    }
-  };
+  // Catalogue writes (products, brands, categories) are admin-only and are
+  // enforced by firestore.rules against a custom claim. They are no longer
+  // exposed here: seeding is done with scripts/seed-catalogue.js using the
+  // Admin SDK, so the browser bundle carries no catalogue-write path at all.
 
   return (
     <FirebaseContext.Provider
       value={{
+        subscribeToAuth,
+        getCurrentUser,
         signupUserWithEmailPassword,
         signupUserWithGoogle,
         signinUserWithEmailPassword,
@@ -346,18 +284,14 @@ export const FirebaseProvider = (props) => {
         updateWishlist,
         updateCart,
         getUserWishlistOrdersAndCart,
-        setUserSignupDetails,
-        addProduct,
+        ensureUserProfile,
         getAllProducts,
-        addOrder,
+        placeOrder,
         getUserOrders,
-        addBrand,
         getAllBrands,
-        addCategory,
         getAllCategories,
         addReview,
         getReviews,
-        updateProductOrder,
       }}
     >
       {props.children}

@@ -13,10 +13,9 @@ import {
 import { useContext, useEffect, useState } from "react";
 import { globalContext } from "../../utils/context";
 import { useFirebase } from "../../firebase/firebase";
-import { getCookie } from "../../utils/cookies";
 
 export default function ProductPageTile({ item, isItemInList }) {
-  let { wishlistItems, cartItems, handleToggleItem } =
+  let { wishlistItems, cartItems, handleToggleItem, userInfo } =
     useContext(globalContext);
   const [dropDescription, setDropDescription] = useState(false);
   const [dropRatings, setDropRatings] = useState(false);
@@ -26,13 +25,12 @@ export default function ProductPageTile({ item, isItemInList }) {
   useEffect(() => {
     const fetchReviews = async () => {
       try {
-        const retrievedUserInfo = JSON.parse(getCookie("userInfo"));
         const reviewsData = await firebase.getReviews(item.id);
         const reviewsArray = reviewsData
           ? Object.keys(reviewsData).map((id) => ({
               id,
               ...reviewsData[id],
-              name: id == retrievedUserInfo.id ? "You" : reviewsData[id].name,
+              name: id === userInfo?.id ? "You" : reviewsData[id].name,
             }))
           : [];
         setRatingReviews(reviewsArray);

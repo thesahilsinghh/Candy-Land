@@ -1,9 +1,9 @@
-import { getCookie } from "../../utils/cookies";
+import { useContext } from "react";
+import { globalContext } from "../../utils/context";
 
 export default function UserProfileCard() {
-  const retrievedUserInfo = JSON.parse(getCookie('userInfo'));    
-  
-  let usersData =  retrievedUserInfo;
+  const { userInfo } = useContext(globalContext);
+  let usersData = userInfo ?? {};
   return (
     <>
       <section className="account-page-user-section">
